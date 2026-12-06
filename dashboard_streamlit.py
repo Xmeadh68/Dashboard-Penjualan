@@ -110,7 +110,37 @@ div[role="radiogroup"] label:has(input:checked){background:linear-gradient(90deg
 div[role="radiogroup"] label:has(input:checked) p{color:#fff!important}
 div[role="radiogroup"] label>div:first-child{display:none}
 [data-testid="stWidgetLabel"] p{font-size:1.05rem!important;font-weight:600!important}
+.kgrid{display:grid;gap:16px;margin:6px 0 20px}
+@media(max-width:900px){.kgrid{grid-template-columns:repeat(2,minmax(0,1fr))!important}}
+@media(max-width:520px){.kgrid{grid-template-columns:minmax(0,1fr)!important}}
+.kartu{position:relative;overflow:hidden;display:flex;flex-direction:column;justify-content:space-between;gap:8px;
+  min-height:142px;padding:20px 18px 15px;background:rgba(255,255,255,.85);border:1px solid rgba(236,72,153,.22);
+  border-radius:18px;box-shadow:0 8px 22px rgba(59,108,245,.12);transition:transform .15s,box-shadow .15s}
+.kartu:hover{transform:translateY(-3px);box-shadow:0 14px 30px rgba(59,108,245,.22)}
+.kartu .bar{position:absolute;left:0;top:0;right:0;height:5px;background:linear-gradient(90deg,#3b6cf5,#ec4899)}
+.kartu .ik{position:absolute;right:14px;top:16px;width:40px;height:40px;border-radius:12px;display:flex;align-items:center;
+  justify-content:center;font-size:1.3rem;background:linear-gradient(135deg,rgba(59,108,245,.14),rgba(236,72,153,.16))}
+.kartu .lb{font-size:.74rem;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:#6b6aa8!important;padding-right:48px;line-height:1.3}
+.kartu .nilai{font-size:2.2rem;font-weight:800;line-height:1.1;font-variant-numeric:tabular-nums;color:#3b6cf5;
+  background:linear-gradient(90deg,#3b6cf5,#7c5cf0 55%,#ec4899);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent}
+.kartu .nilai.teks{font-size:1.15rem;line-height:1.3;word-break:break-word}
+.kartu .ket{align-self:flex-start;font-size:.78rem;font-weight:600;color:#4c4a8a!important;background:rgba(59,108,245,.09);border-radius:999px;padding:3px 12px}
+.kartu .rinci{font-size:.85rem;line-height:1.55;color:#4c4a8a!important}
 </style>""", unsafe_allow_html=True)
+
+def kartu(items, n=None):
+    """Baris kartu KPI dalam satu grid: tinggi semua kartu otomatis sama.
+    Tiap item: dict(label, nilai, ket, ikon, kecil, aksen, grad, rinci). aksen/grad = nilai CSS background (gradasi)."""
+    h = []
+    for it in items:
+        bar = f"<div class='bar' style='background:{it['aksen']}'></div>" if it.get("aksen") else "<div class='bar'></div>"
+        sty = f" style='background:{it['grad']};-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent'" if it.get("grad") else ""
+        h.append(f"<div class='kartu'>{bar}<div class='ik'>{it.get('ikon', '')}</div><div class='lb'>{it['label']}</div>"
+                 f"<div class='nilai{' teks' if it.get('kecil') else ''}'{sty}>{it['nilai']}</div>"
+                 + (f"<div class='rinci'>{it['rinci']}</div>" if it.get("rinci") else "")
+                 + (f"<div class='ket'>{it['ket']}</div>" if it.get("ket") else "") + "</div>")
+    st.markdown(f"<div class='kgrid' style='grid-template-columns:repeat({n or len(items)},minmax(0,1fr))'>{''.join(h)}</div>",
+                unsafe_allow_html=True)
 
 # ---------------------------------------------------------------- sidebar
 ADMIN = st.query_params.get("admin") == "1"                 # mode admin: tambahkan ?admin=1 di akhir link
@@ -179,11 +209,13 @@ pk, pi = tot.max(), int(tot.argmax())
 drops = tot[2:] - tot[:-2]
 di = int(drops.argmin()) + 2
 drop_pct = (1 - tot[di] / tot[di - 2]) * 100
-c = st.columns(4)
-c[0].metric("Total produk", f"{len(raw):,}")
-c[1].metric("Produk reguler (diklaster)", f"{is_reg.sum():,}", f"{(~is_reg).sum()} produk jarang dikeluarkan", delta_color="off")
-c[2].metric("Puncak mingguan", f"{pk:,.0f}", f"minggu {wk[pi]}", delta_color="off")
-c[3].metric("Penurunan terdalam", f"−{(1 - tot.min() / pk) * 100:.0f}%", f"titik terendah {wk[int(tot.argmin())]}", delta_color="off")
+kartu([
+    dict(label="Total produk", nilai=f"{len(raw):,}", ket=f"{is_reg.sum():,} reguler + {(~is_reg).sum():,} jarang", ikon="📦"),
+    dict(label="Produk reguler (diklaster)", nilai=f"{is_reg.sum():,}", ket=f"{(~is_reg).sum():,} produk jarang dikeluarkan", ikon="🧩"),
+    dict(label="Puncak mingguan", nilai=f"{pk:,.0f}", ket=f"minggu {wk[pi]}", ikon="⛰️"),
+    dict(label="Penurunan terdalam", nilai=f"−{(1 - tot.min() / pk) * 100:.0f}%", ket=f"titik terendah {wk[int(tot.argmin())]}", ikon="📉",
+         grad="linear-gradient(90deg,#ec4899,#f97316)", aksen="linear-gradient(90deg,#ec4899,#f97316)"),
+])
 
 # ---------------------------------------------------------------- tren total
 st.subheader("Total penjualan per minggu")
@@ -198,16 +230,15 @@ st.markdown(f"Total penjualan **turun ±{drop_pct:.0f}%** dalam 2 minggu (**{wk[
 
 # ---------------------------------------------------------------- klaster
 st.subheader("Profil klaster")
-cols = st.columns(len(order))
-prof = {}
-for col, k in zip(cols, order):
+prof, kartu_k = {}, []
+for k in order:
     g = df[df.label == k]
     prof[k] = g
-    col.markdown(f"<div style='border-left:6px solid {color_of[k]};padding:12px 16px;border-radius:14px;background:rgba(255,255,255,.75);box-shadow:0 6px 18px rgba(59,108,245,.10);color:#312e81'>"
-                 f"<b>{name_of[k]}</b><br><span style='font-size:26px;font-weight:700'>{len(g)} produk</span><br>"
-                 f"<small>{g['Rata-rata/minggu'].mean():.1f} unit/minggu · CV {g['Variasi (CV)'].mean():.2f}<br>"
-                 f"tren {'naik' if g['Tren/minggu'].mean() > 0 else 'turun'} {abs(g['Tren/minggu'].mean()):.2f}/minggu</small></div>",
-                 unsafe_allow_html=True)
+    tr_ = g["Tren/minggu"].mean()
+    kartu_k.append(dict(label=name_of[k], nilai=f"{len(g)} produk", aksen=color_of[k], ikon="📌" if k != -1 else "🔀",
+                        rinci=f"<b>{g['Rata-rata/minggu'].mean():.1f}</b> unit/minggu · CV <b>{g['Variasi (CV)'].mean():.2f}</b><br>"
+                              f"tren {'naik' if tr_ > 0 else 'turun'} <b>{abs(tr_):.2f}</b>/minggu"))
+kartu(kartu_k, n=len(order))
 
 l, r = st.columns(2)
 with l:
@@ -262,11 +293,12 @@ if q.strip():
         one = st.selectbox("Lihat detail produk", hit["Produk"].tolist()) if len(hit) > 1 else hit["Produk"].iloc[0]
         row = allp[allp["Produk"] == one].iloc[0]
         series = X_all[list(allp["Produk"]).index(one)]
-        m = st.columns(4)
-        m[0].metric("Klaster", row["Klaster"])
-        m[1].metric("Rata-rata/minggu", f"{row['Rata-rata/minggu']:.1f}")
-        m[2].metric("Variasi (CV)", f"{row['Variasi (CV)']:.2f}")
-        m[3].metric("Tren/minggu", f"{row['Tren/minggu']:+.2f}")
+        kartu([
+            dict(label="Klaster", nilai=row["Klaster"], kecil=True, ikon="🧩"),
+            dict(label="Rata-rata/minggu", nilai=f"{row['Rata-rata/minggu']:.1f}", ket="unit", ikon="📅"),
+            dict(label="Variasi (CV)", nilai=f"{row['Variasi (CV)']:.2f}", ket="makin kecil makin stabil", ikon="📊"),
+            dict(label="Tren/minggu", nilai=f"{row['Tren/minggu']:+.2f}", ket="naik" if row["Tren/minggu"] > 0 else "turun", ikon="📈" if row["Tren/minggu"] > 0 else "📉"),
+        ])
         f = go.Figure(go.Scatter(x=wk, y=series, name=one, mode="lines+markers", line=dict(color="#ec4899", width=2.5)))
         if one in cmap:
             kk = [k for k, v in name_of.items() if v == row["Klaster"]]
